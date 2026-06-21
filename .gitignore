@@ -1,0 +1,50 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+.streamlit
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+.streamlit
+
+# Environment variables (NEVER commit these)
+.env
+.env.example
+.streamlit/secrets.toml
+
+# Data directories (uploads, vector DBs, generated reports)
+data/uploads/*
+data/vector_db/*
+data/reports/*
+!data/uploads/.gitkeep
+!data/vector_db/.gitkeep
+!data/reports/.gitkeep
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+logs/
+
+# Build artifacts
+dist/
+build/
+*.egg-info/
+
+# uv
+uv.lock
+
