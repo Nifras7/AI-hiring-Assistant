@@ -252,6 +252,13 @@ git push -u origin main
 4. Push and open a Pull Request
 
 ---
+## 👨‍💻 Author
+
+**Mohamed Nifras**
+
+Passionate AI Developer | Data Engineer
+
+---
 
 ## 📄 License
 
