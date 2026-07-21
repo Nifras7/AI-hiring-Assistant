@@ -62,7 +62,7 @@ report_generator.py   ──►  JSON / PDF export
 
 ```bash
 # 1. Clone the repository
-git clone https://github.com/yourusername/ai-hiring-assistant.git
+git clone https://github.com/Nifras7/ai-hiring-assistant.git
 cd ai-hiring-assistant
 
 # 2. Install dependencies
