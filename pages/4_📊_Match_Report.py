@@ -4,11 +4,15 @@ Full structured recruiter report with export options.
 """
 from __future__ import annotations
 
+import html
 import json
 import streamlit as st
 import pandas as pd
 
+from utils import ensure_session_state, sanitize_filename_slug
+
 st.set_page_config(page_title="Match Report | AI Hiring Assistant", page_icon="📊", layout="wide")
+ensure_session_state()
 
 st.markdown("""
 <style>
@@ -40,7 +44,11 @@ st.markdown("""
 # ─────────────────────────────────────────────────────────────────────────────
 # Guard
 # ─────────────────────────────────────────────────────────────────────────────
-if not st.session_state.get("analysis_done") or not st.session_state.get("report"):
+if (
+    not st.session_state.get("analysis_done")
+    or not st.session_state.get("report")
+    or not st.session_state.get("match_score")
+):
     st.warning("⚠️ No analysis results yet. Please run the analysis first.")
     st.page_link("pages/3_🔍_Analysis_Dashboard.py", label="🔍 Go to Analysis Dashboard →")
     st.stop()
@@ -53,6 +61,20 @@ result = st.session_state["analysis_result"]
 # Report Header
 # ─────────────────────────────────────────────────────────────────────────────
 color = score.score_color
+contact = report.get("candidate_contact") or {}
+contact_parts = []
+if contact.get("email"):
+    contact_parts.append(f"📧 {html.escape(str(contact['email']))}")
+if contact.get("phone"):
+    contact_parts.append(f"📞 {html.escape(str(contact['phone']))}")
+if contact.get("location"):
+    contact_parts.append(f"📍 {html.escape(str(contact['location']))}")
+contact_html = (
+    f"<div style='font-size: 12px; color: #475569; margin-top: 8px;'>{'&nbsp;&nbsp;'.join(contact_parts)}</div>"
+    if contact_parts
+    else ""
+)
+exec_summary_html = html.escape(str(report.get("executive_summary") or report.get("recommendation") or "—"))
 
 st.markdown(f"""
 <div class='ai-card' style='background: linear-gradient(135deg, #0f1423, #1a1035, #0f2042);
@@ -60,18 +82,12 @@ st.markdown(f"""
     <div style='display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 16px;'>
         <div>
             <div style='font-size: 24px; font-weight: 800; color: #e2e8f0;'>
-                {report["candidate_name"]}
+                {html.escape(str(report.get("candidate_name", "Unknown")))}
             </div>
             <div style='font-size: 14px; color: #64748b; margin-top: 4px;'>
-                Applying for: <span style='color: #a78bfa; font-weight: 600;'>{report["job_title"]}</span>
+                Applying for: <span style='color: #a78bfa; font-weight: 600;'>{html.escape(str(report.get("job_title", "Unknown Position")))}</span>
             </div>
-            {"" if not report.get("candidate_contact") else f"""
-            <div style='font-size: 12px; color: #475569; margin-top: 8px;'>
-                {"📧 " + report["candidate_contact"].get("email", "") if report["candidate_contact"].get("email") else ""}
-                {"&nbsp;&nbsp;📞 " + report["candidate_contact"].get("phone", "") if report["candidate_contact"].get("phone") else ""}
-                {"&nbsp;&nbsp;📍 " + report["candidate_contact"].get("location", "") if report["candidate_contact"].get("location") else ""}
-            </div>
-            """}
+            {contact_html}
         </div>
         <div style='text-align: center;'>
             <div style='font-size: 56px; font-weight: 900; color: {color}; line-height: 1;
@@ -80,14 +96,14 @@ st.markdown(f"""
             </div>
             <div style='font-size: 12px; color: #64748b;'>Overall Score</div>
             <div style='font-size: 14px; font-weight: 700; color: {color}; margin-top: 4px;'>
-                {report["grade"]} · {report["hiring_decision"]}
+                {html.escape(str(report["grade"]))} · {html.escape(str(report["hiring_decision"]))}
             </div>
         </div>
     </div>
     <div style='margin-top: 16px; font-size: 13px; color: #94a3b8; line-height: 1.7;
                 padding-top: 16px; border-top: 1px solid rgba(108,99,255,0.2);'>
         <b style='color: #a78bfa;'>Executive Summary:</b><br>
-        {report.get("executive_summary", report.get("recommendation", "—"))}
+        {exec_summary_html}
     </div>
     <div style='margin-top: 10px; font-size: 11px; color: #475569;'>
         Generated: {report["report_metadata"]["generated_at"][:16].replace("T", " ")} &nbsp;|&nbsp;
@@ -190,7 +206,7 @@ with col_str:
         <div style='padding: 10px 14px; background: rgba(34,197,94,0.08);
                     border-left: 3px solid #22c55e; border-radius: 6px; margin-bottom: 8px;
                     font-size: 13px; color: #e2e8f0;'>
-            <b style='color:#22c55e;'>{i}.</b> {s}
+            <b style='color:#22c55e;'>{i}.</b> {html.escape(str(s))}
         </div>
         """, unsafe_allow_html=True)
 
@@ -201,7 +217,7 @@ with col_weak:
         <div style='padding: 10px 14px; background: rgba(239,68,68,0.08);
                     border-left: 3px solid #ef4444; border-radius: 6px; margin-bottom: 8px;
                     font-size: 13px; color: #e2e8f0;'>
-            <b style='color:#ef4444;'>{i}.</b> {w}
+            <b style='color:#ef4444;'>{i}.</b> {html.escape(str(w))}
         </div>
         """, unsafe_allow_html=True)
 
@@ -216,7 +232,7 @@ if report.get("improvement_suggestions"):
         <div style='padding: 10px 14px; background: rgba(96,165,250,0.08);
                     border-left: 3px solid #60a5fa; border-radius: 6px; margin-bottom: 8px;
                     font-size: 13px; color: #e2e8f0;'>
-            <b style='color:#60a5fa;'>💡 {i}.</b> {sug}
+            <b style='color:#60a5fa;'>💡 {i}.</b> {html.escape(str(sug))}
         </div>
         """, unsafe_allow_html=True)
 
@@ -274,7 +290,7 @@ st.markdown(f"""
         </div>
     </div>
     <p style='color: #94a3b8; font-size: 14px; line-height: 1.8; margin: 0;'>
-        {report.get("recommendation", "—")}
+        {html.escape(str(report.get("recommendation") or "—"))}
     </p>
 </div>
 """, unsafe_allow_html=True)
@@ -289,10 +305,10 @@ col_json, col_pdf, col_rerun = st.columns(3)
 
 from report_generator import ReportGenerator
 gen = ReportGenerator()
+json_str = gen.to_json(report)
+candidate_slug = sanitize_filename_slug(report.get("candidate_name"), max_len=20, default="candidate")
 
 with col_json:
-    json_str = gen.to_json(report)
-    candidate_slug = report["candidate_name"].replace(" ", "_").lower()[:20]
     st.download_button(
         label="⬇️ Download JSON Report",
         data=json_str,

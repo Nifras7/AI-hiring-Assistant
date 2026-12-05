@@ -4,13 +4,15 @@ Allows pasting or uploading a JD, then runs structured extraction.
 """
 from __future__ import annotations
 
+import html
 import streamlit as st
 from config import MAX_FILE_SIZE_BYTES
 from jd_parser import JDParser
 from resume_parser import ResumeParser
-from utils import clean_text, validate_file
+from utils import clean_text, ensure_session_state, validate_file
 
 st.set_page_config(page_title="Job Description | AI Hiring Assistant", page_icon="💼", layout="wide")
+ensure_session_state()
 
 st.markdown("""
 <style>
@@ -42,11 +44,12 @@ st.markdown("""
 # ─────────────────────────────────────────────────────────────────────────────
 tab_paste, tab_upload = st.tabs(["✏️ Paste Text", "📁 Upload File"])
 
-jd_text_input = None
+pasted_jd_input = None
+uploaded_jd_input = None
 
 with tab_paste:
     st.markdown("#### Paste Job Description")
-    jd_text_input = st.text_area(
+    pasted_jd_input = st.text_area(
         label="Job Description",
         placeholder="""Paste the full job description here…
 
@@ -72,9 +75,14 @@ with tab_upload:
     )
 
     if jd_file is not None:
-        if jd_file.name.endswith(".txt"):
-            jd_text_input = jd_file.read().decode("utf-8", errors="replace")
-            st.success(f"✅ Loaded text file: {jd_file.name}")
+        if jd_file.name.lower().endswith(".txt"):
+            jd_file.seek(0)
+            raw_bytes = jd_file.read()
+            if not raw_bytes:
+                st.error("❌ Uploaded text file is empty.")
+            else:
+                uploaded_jd_input = raw_bytes.decode("utf-8", errors="replace")
+                st.success(f"✅ Loaded text file: {jd_file.name}")
         else:
             is_valid, err = validate_file(jd_file, MAX_FILE_SIZE_BYTES)
             if not is_valid:
@@ -83,11 +91,25 @@ with tab_upload:
                 with st.spinner("Extracting text from file…"):
                     try:
                         parser = ResumeParser()
-                        jd_text_input = parser.extract_text(jd_file.read(), jd_file.name)
+                        jd_file.seek(0)
+                        uploaded_jd_input = parser.extract_text(jd_file.read(), jd_file.name)
                         st.success(f"✅ Extracted text from {jd_file.name}")
-                        st.text_area("Preview", value=jd_text_input[:500] + "…", height=150, disabled=True)
+                        preview_val = (
+                            uploaded_jd_input[:500] + "…"
+                            if len(uploaded_jd_input) > 500
+                            else uploaded_jd_input
+                        )
+                        st.text_area(
+                            "Preview",
+                            value=preview_val,
+                            height=150,
+                            disabled=True,
+                            key="jd_file_preview",
+                        )
                     except Exception as exc:
                         st.error(f"❌ Failed to parse file: {exc}")
+
+jd_text_input = uploaded_jd_input if (uploaded_jd_input and uploaded_jd_input.strip()) else pasted_jd_input
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Extract & Analyze JD
@@ -111,6 +133,11 @@ if extract_clicked and jd_text_input and jd_text_input.strip():
         try:
             from config import GOOGLE_API_KEY, GEMINI_MODEL, LLM_TEMPERATURE, LLM_TIMEOUT, LLM_MAX_TOKENS
             from langchain_google_genai import ChatGoogleGenerativeAI
+
+            if not GOOGLE_API_KEY:
+                raise ValueError(
+                    "GOOGLE_API_KEY is missing. Set it in .env or Streamlit secrets."
+                )
 
             llm = ChatGoogleGenerativeAI(
                 model=GEMINI_MODEL,
@@ -144,6 +171,9 @@ if jd_text_input and jd_text_input.strip() and not extract_clicked:
         st.session_state["jd_text"] = clean_text(jd_text_input)
         st.session_state["jd_parsed"] = None
         st.session_state["analysis_done"] = False
+        st.session_state["analysis_result"] = None
+        st.session_state["match_score"] = None
+        st.session_state["report"] = None
         st.success("✅ JD saved. Note: AI extraction skipped — matching will still work via raw text.")
         st.rerun()
 
@@ -159,17 +189,19 @@ if jd_parsed:
     col_info, col_skills = st.columns([1, 1], gap="large")
 
     with col_info:
+        exp_val = jd_parsed.required_experience_years
+        exp_display = f"{exp_val} years" if exp_val is not None else "Not specified"
         st.markdown(f"""
         <div class='ai-card'>
             <div style='font-size: 18px; font-weight: 700; color: #a78bfa; margin-bottom: 12px;'>
-                {jd_parsed.job_title}
+                {html.escape(jd_parsed.job_title)}
             </div>
             <div style='font-size: 13px; color: #94a3b8; line-height: 2;'>
-                🏢 <b>Company:</b> {jd_parsed.company or "Not specified"}<br>
-                📍 <b>Location:</b> {jd_parsed.location or "Not specified"}<br>
-                💼 <b>Type:</b> {jd_parsed.employment_type or "Not specified"}<br>
-                📅 <b>Experience:</b> {jd_parsed.required_experience_years or "Not specified"} years<br>
-                🎓 <b>Education:</b> {jd_parsed.required_education or "Not specified"}
+                🏢 <b>Company:</b> {html.escape(jd_parsed.company or "Not specified")}<br>
+                📍 <b>Location:</b> {html.escape(jd_parsed.location or "Not specified")}<br>
+                💼 <b>Type:</b> {html.escape(jd_parsed.employment_type or "Not specified")}<br>
+                📅 <b>Experience:</b> {html.escape(exp_display)}<br>
+                🎓 <b>Education:</b> {html.escape(jd_parsed.required_education or "Not specified")}
             </div>
         </div>
         """, unsafe_allow_html=True)
@@ -184,7 +216,7 @@ if jd_parsed:
             st.markdown("#### ✅ Required Skills")
             tags = " ".join([
                 f"<span class='skill-tag' style='background: rgba(108,99,255,0.2); color: #a78bfa; "
-                f"border: 1px solid rgba(108,99,255,0.4);'>{s}</span>"
+                f"border: 1px solid rgba(108,99,255,0.4);'>{html.escape(s)}</span>"
                 for s in jd_parsed.required_skills
             ])
             st.markdown(tags, unsafe_allow_html=True)
@@ -193,7 +225,7 @@ if jd_parsed:
             st.markdown("#### ⭐ Preferred Skills")
             tags = " ".join([
                 f"<span class='skill-tag' style='background: rgba(96,165,250,0.1); color: #60a5fa; "
-                f"border: 1px solid rgba(96,165,250,0.3);'>{s}</span>"
+                f"border: 1px solid rgba(96,165,250,0.3);'>{html.escape(s)}</span>"
                 for s in jd_parsed.preferred_skills
             ])
             st.markdown(tags, unsafe_allow_html=True)
@@ -202,7 +234,7 @@ if jd_parsed:
             st.markdown("#### 🔑 Key Keywords")
             tags = " ".join([
                 f"<span class='skill-tag' style='background: rgba(234,179,8,0.1); color: #eab308; "
-                f"border: 1px solid rgba(234,179,8,0.3);'>{k}</span>"
+                f"border: 1px solid rgba(234,179,8,0.3);'>{html.escape(k)}</span>"
                 for k in jd_parsed.keywords[:15]
             ])
             st.markdown(tags, unsafe_allow_html=True)

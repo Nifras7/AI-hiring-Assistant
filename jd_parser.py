@@ -12,6 +12,8 @@ from typing import Optional
 
 from pydantic import BaseModel, Field
 
+from utils import clean_json_response, with_retry
+
 logger = logging.getLogger(__name__)
 
 
@@ -41,7 +43,7 @@ class JobDescription(BaseModel):
     @property
     def all_required(self) -> list[str]:
         """Combined list of all required skills and keywords."""
-        return list(set(self.required_skills + self.keywords))
+        return list(dict.fromkeys(self.required_skills + self.keywords))
 
     def to_context_string(self) -> str:
         """
@@ -100,30 +102,75 @@ class JDParser:
 
         Raises:
             ValueError: If jd_text is empty.
-            RuntimeError: If LLM call fails or returns invalid JSON.
+            RuntimeError: If LLM call fails after retries.
         """
         if not jd_text or not jd_text.strip():
             raise ValueError("Job description text cannot be empty.")
 
         logger.info("Parsing job description (%d chars)…", len(jd_text))
 
+        raw = ""
         try:
-            response = self._chain.invoke({"jd_text": jd_text})
-            raw = response.content if hasattr(response, "content") else str(response)
-            raw = self._strip_code_fences(raw)
+            response = self._invoke_chain(jd_text)
+            raw = self._strip_code_fences(response)
+            if not raw:
+                raise json.JSONDecodeError("Empty LLM response", "", 0)
             data = json.loads(raw)
-            jd = JobDescription(**data)
+            if isinstance(data, list) and data and isinstance(data[0], dict):
+                data = data[0]
+            if not isinstance(data, dict):
+                raise TypeError(f"Expected JSON object, got {type(data).__name__}")
+            jd = JobDescription(**self._sanitize_jd_data(data))
             logger.info("JD parsed successfully: %s", jd.job_title)
             return jd
 
-        except json.JSONDecodeError as exc:
-            logger.error("JD parser: JSON decode error: %s\nRaw: %s", exc, raw[:300])
+        except (json.JSONDecodeError, TypeError, ValueError) as exc:
+            logger.error("JD parser: JSON/validation error: %s\nRaw: %s", exc, raw[:300])
             # Return a minimal JD to allow the workflow to continue
             return self._fallback_parse(jd_text)
 
         except Exception as exc:
             logger.error("JD parser failed: %s", exc)
             raise RuntimeError(f"Failed to parse job description: {exc}") from exc
+
+    @with_retry(max_attempts=2, delay=2.0)
+    def _invoke_chain(self, jd_text: str) -> object:
+        """Invoke the JD extraction chain with retry on transient errors."""
+        return self._chain.invoke({"jd_text": jd_text[:12000]})
+
+    @staticmethod
+    def _sanitize_jd_data(data: dict) -> dict:
+        """Sanitize LLM-extracted JD dict so None/invalid types match JobDescription."""
+        list_fields = {
+            "required_skills",
+            "preferred_skills",
+            "responsibilities",
+            "nice_to_have",
+            "keywords",
+        }
+        opt_str_fields = {
+            "company",
+            "location",
+            "employment_type",
+            "experience_description",
+            "required_education",
+        }
+        out: dict = {}
+        for k, v in data.items():
+            if k not in JobDescription.model_fields:
+                continue
+            if k == "job_title":
+                out[k] = str(v).strip() if v else "Unknown Position"
+            elif k in list_fields:
+                out[k] = [str(item) for item in v if item is not None] if isinstance(v, list) else []
+            elif k in opt_str_fields:
+                out[k] = str(v).strip() if v is not None else None
+            elif k == "required_experience_years":
+                try:
+                    out[k] = max(0.0, float(v)) if v is not None else None
+                except (TypeError, ValueError):
+                    out[k] = None
+        return out
 
     def _fallback_parse(self, jd_text: str) -> JobDescription:
         """
@@ -157,9 +204,6 @@ class JDParser:
         )
 
     @staticmethod
-    def _strip_code_fences(text: str) -> str:
-        """Remove markdown code fences if LLM wraps JSON in them."""
-        import re
-        text = re.sub(r"^```(?:json)?\s*", "", text.strip(), flags=re.MULTILINE)
-        text = re.sub(r"```\s*$", "", text.strip(), flags=re.MULTILINE)
-        return text.strip()
+    def _strip_code_fences(text: object) -> str:
+        """Normalize LLM response and remove markdown code fences if present."""
+        return clean_json_response(text)

@@ -151,6 +151,7 @@ class ReportGenerator:
     def _build_pdf(self, report: dict) -> bytes:
         """Build the PDF bytes using ReportLab platypus."""
         import io
+        from xml.sax.saxutils import escape as xml_escape
         from reportlab.lib import colors
         from reportlab.lib.pagesizes import A4
         from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
@@ -189,17 +190,32 @@ class ReportGenerator:
 
         story = []
 
+        def _esc(val: object, default: str = "—") -> str:
+            if val is None or val == "":
+                return default
+            return xml_escape(str(val))
+
         # ── Header ───────────────────────────────────────────────────
-        story.append(Paragraph(f"🤖 {APP_NAME}", title_style))
+        story.append(Paragraph(f"🤖 {_esc(APP_NAME)}", title_style))
         story.append(Paragraph("AI-Powered Resume Screening Report", styles["Heading3"]))
         story.append(HRFlowable(width="100%", color=PURPLE, thickness=2))
         story.append(Spacer(1, 0.3 * cm))
 
         # ── Candidate & Score ────────────────────────────────────────
-        story.append(Paragraph(f"Candidate: <b>{report['candidate_name']}</b>", body_style))
-        story.append(Paragraph(f"Position: <b>{report['job_title']}</b>", body_style))
+        candidate_name = _esc(report.get("candidate_name"), "Unknown Candidate")
+        job_title = _esc(report.get("job_title"), "Unknown Position")
+        overall = float(report.get("overall_score", 0) or 0)
+        skills_sc = float(report.get("skills_score", 0) or 0)
+        exp_sc = float(report.get("experience_score", 0) or 0)
+        proj_sc = float(report.get("project_score", 0) or 0)
+        edu_sc = float(report.get("education_score", 0) or 0)
+        grade = _esc(report.get("grade"), "N/A")
+        decision = _esc(report.get("hiring_decision"), "N/A")
+
+        story.append(Paragraph(f"Candidate: <b>{candidate_name}</b>", body_style))
+        story.append(Paragraph(f"Position: <b>{job_title}</b>", body_style))
         story.append(Paragraph(
-            f"Overall Score: <b>{report['overall_score']}/100</b> ({report['grade']}) — {report['hiring_decision']}",
+            f"Overall Score: <b>{overall:.1f}/100</b> ({grade}) — {decision}",
             body_style,
         ))
         story.append(Spacer(1, 0.3 * cm))
@@ -208,11 +224,11 @@ class ReportGenerator:
         story.append(Paragraph("Score Breakdown", h2_style))
         score_data = [
             ["Component", "Score", "Weight", "Contribution"],
-            ["Skills", f"{report['skills_score']:.0f}", "40%", f"{report['skills_score'] * 0.4:.1f}"],
-            ["Experience", f"{report['experience_score']:.0f}", "30%", f"{report['experience_score'] * 0.3:.1f}"],
-            ["Projects", f"{report['project_score']:.0f}", "20%", f"{report['project_score'] * 0.2:.1f}"],
-            ["Education", f"{report['education_score']:.0f}", "10%", f"{report['education_score'] * 0.1:.1f}"],
-            ["TOTAL", f"{report['overall_score']:.0f}", "100%", f"{report['overall_score']:.1f}"],
+            ["Skills", f"{skills_sc:.0f}", "40%", f"{skills_sc * 0.4:.1f}"],
+            ["Experience", f"{exp_sc:.0f}", "30%", f"{exp_sc * 0.3:.1f}"],
+            ["Projects", f"{proj_sc:.0f}", "20%", f"{proj_sc * 0.2:.1f}"],
+            ["Education", f"{edu_sc:.0f}", "10%", f"{edu_sc * 0.1:.1f}"],
+            ["TOTAL", f"{overall:.0f}", "100%", f"{overall:.1f}"],
         ]
         score_table = Table(score_data, colWidths=[5 * cm, 3 * cm, 3 * cm, 3 * cm])
         score_table.setStyle(TableStyle([
@@ -230,39 +246,45 @@ class ReportGenerator:
         story.append(score_table)
         story.append(Spacer(1, 0.4 * cm))
 
+        # ── Executive Summary ────────────────────────────────────────
+        if report.get("executive_summary"):
+            story.append(Paragraph("Executive Summary", h2_style))
+            story.append(Paragraph(_esc(report.get("executive_summary")), body_style))
+
         # ── Skills ───────────────────────────────────────────────────
         story.append(Paragraph("Matched Skills", h2_style))
-        matched = ", ".join(report.get("matched_skills", [])) or "None identified"
+        matched = ", ".join(_esc(s, "") for s in (report.get("matched_skills") or [])) or "None identified"
         story.append(Paragraph(f"✅ {matched}", body_style))
 
         story.append(Paragraph("Missing Skills", h2_style))
-        missing = ", ".join(report.get("missing_skills", [])) or "None identified"
+        missing = ", ".join(_esc(s, "") for s in (report.get("missing_skills") or [])) or "None identified"
         story.append(Paragraph(f"⚠️ {missing}", body_style))
 
         # ── Strengths & Weaknesses ───────────────────────────────────
         story.append(Paragraph("Strengths", h2_style))
-        for s in report.get("strengths", []):
-            story.append(Paragraph(f"• {s}", body_style))
+        for s in (report.get("strengths") or []):
+            story.append(Paragraph(f"• {_esc(s)}", body_style))
 
         story.append(Paragraph("Areas for Improvement", h2_style))
-        for w in report.get("weaknesses", []):
-            story.append(Paragraph(f"• {w}", body_style))
+        for w in (report.get("weaknesses") or []):
+            story.append(Paragraph(f"• {_esc(w)}", body_style))
 
         # ── Recommendation ───────────────────────────────────────────
         story.append(Paragraph("Recruiter Recommendation", h2_style))
-        story.append(Paragraph(report.get("recommendation", "—"), body_style))
+        story.append(Paragraph(_esc(report.get("recommendation")), body_style))
 
         # ── Interview Questions ──────────────────────────────────────
         if report.get("interview_questions"):
             story.append(Paragraph("Suggested Interview Questions", h2_style))
             for i, q in enumerate(report["interview_questions"], 1):
-                story.append(Paragraph(f"{i}. {q}", body_style))
+                story.append(Paragraph(f"{i}. {_esc(q)}", body_style))
 
         # ── Footer ───────────────────────────────────────────────────
+        gen_date = str(report.get("report_metadata", {}).get("generated_at", ""))[:10]
         story.append(Spacer(1, 0.5 * cm))
         story.append(HRFlowable(width="100%", color=colors.grey, thickness=0.5))
         story.append(Paragraph(
-            f"Generated by {APP_NAME} v{APP_VERSION} on {report['report_metadata']['generated_at'][:10]}",
+            f"Generated by {_esc(APP_NAME)} v{_esc(APP_VERSION)} on {_esc(gen_date, 'N/A')}",
             ParagraphStyle("footer", parent=styles["Normal"], fontSize=8, textColor=colors.grey),
         ))
 

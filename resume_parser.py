@@ -46,6 +46,9 @@ class ResumeParser:
             ValueError: If the file type is not supported.
             RuntimeError: If parsing fails completely.
         """
+        if not file_bytes:
+            raise ValueError("Uploaded file is empty.")
+
         ext = Path(filename).suffix.lstrip(".").lower()
         logger.info("Parsing resume: %s (type=%s, size=%d bytes)", filename, ext, len(file_bytes))
 
@@ -53,8 +56,10 @@ class ResumeParser:
             return self._parse_pdf(file_bytes)
         elif ext == "docx":
             return self._parse_docx(file_bytes)
+        elif ext == "txt":
+            return self._parse_txt(file_bytes)
         else:
-            raise ValueError(f"Unsupported file type: '.{ext}'. Supported: pdf, docx")
+            raise ValueError(f"Unsupported file type: '.{ext}'. Supported: pdf, docx, txt")
 
     # ------------------------------------------------------------------
     # PDF Parsing
@@ -103,6 +108,9 @@ class ResumeParser:
             import PyPDF2  # noqa: PLC0415
 
             reader = PyPDF2.PdfReader(io.BytesIO(file_bytes))
+            if getattr(reader, "is_encrypted", False):
+                logger.warning("PyPDF2: PDF is encrypted and cannot be read without a password.")
+                return ""
             pages: list[str] = []
             for page in reader.pages:
                 text = page.extract_text()
@@ -150,6 +158,17 @@ class ResumeParser:
             raise
         except Exception as exc:
             raise RuntimeError(f"Failed to parse DOCX file: {exc}") from exc
+
+    # ------------------------------------------------------------------
+    # TXT Parsing
+    # ------------------------------------------------------------------
+
+    def _parse_txt(self, file_bytes: bytes) -> str:
+        """Parse plain text resume files."""
+        text = file_bytes.decode("utf-8", errors="replace")
+        if not text.strip():
+            raise RuntimeError("TXT file appears to be empty.")
+        return text
 
     # ------------------------------------------------------------------
     # Preview helper

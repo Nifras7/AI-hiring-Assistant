@@ -4,12 +4,14 @@ Handles file upload, text extraction, and preview.
 """
 from __future__ import annotations
 
+import html
 import streamlit as st
 from config import MAX_FILE_SIZE_BYTES
 from resume_parser import ResumeParser
-from utils import clean_text, get_file_extension, validate_file
+from utils import clean_text, ensure_session_state, get_file_extension, validate_file
 
 st.set_page_config(page_title="Upload Resume | AI Hiring Assistant", page_icon="📄", layout="wide")
+ensure_session_state()
 
 # Inject shared CSS
 st.markdown("""
@@ -60,6 +62,7 @@ with col_upload:
         else:
             ext = get_file_extension(uploaded_file.name)
             file_size_kb = uploaded_file.size / 1024
+            safe_filename = html.escape(uploaded_file.name)
 
             # File info card
             st.markdown(f"""
@@ -68,11 +71,11 @@ with col_upload:
                 <div style='display: flex; gap: 24px;'>
                     <div>
                         <div style='font-size: 11px; color: #64748b;'>NAME</div>
-                        <div style='font-weight: 600; color: #e2e8f0; font-size: 13px;'>{uploaded_file.name}</div>
+                        <div style='font-weight: 600; color: #e2e8f0; font-size: 13px;'>{safe_filename}</div>
                     </div>
                     <div>
                         <div style='font-size: 11px; color: #64748b;'>TYPE</div>
-                        <div style='font-weight: 600; color: #a78bfa; font-size: 13px; text-transform: uppercase;'>{ext}</div>
+                        <div style='font-weight: 600; color: #a78bfa; font-size: 13px; text-transform: uppercase;'>{html.escape(ext)}</div>
                     </div>
                     <div>
                         <div style='font-size: 11px; color: #64748b;'>SIZE</div>
@@ -87,6 +90,7 @@ with col_upload:
                 with st.spinner("🔍 Parsing resume…"):
                     try:
                         parser = ResumeParser()
+                        uploaded_file.seek(0)
                         file_bytes = uploaded_file.read()
                         raw_text = parser.extract_text(file_bytes, uploaded_file.name)
                         cleaned = clean_text(raw_text)
@@ -118,6 +122,9 @@ with col_upload:
             st.session_state["resume_text"] = None
             st.session_state["resume_filename"] = None
             st.session_state["analysis_done"] = False
+            st.session_state["analysis_result"] = None
+            st.session_state["match_score"] = None
+            st.session_state["report"] = None
             st.rerun()
 
     # Tips

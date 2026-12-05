@@ -70,6 +70,11 @@ class EmbeddingService:
         logger.debug("Embedding complete. Vector dim: %d", len(vectors[0]) if vectors else 0)
         return vectors
 
+    @with_retry(max_attempts=3, delay=2.0)
+    def _embed_query_uncached(self, text: str) -> list[float]:
+        """Call underlying embed_query with retry on transient errors."""
+        return self._embeddings.embed_query(text)
+
     @functools.lru_cache(maxsize=256)
     def embed_query(self, text: str) -> list[float]:
         """
@@ -82,8 +87,10 @@ class EmbeddingService:
         Returns:
             Embedding vector.
         """
+        if not text or not text.strip():
+            raise ValueError("Query text for embedding cannot be empty.")
         logger.debug("Embedding query: %s…", text[:60])
-        return self._embeddings.embed_query(text)
+        return self._embed_query_uncached(text)
 
     @property
     def langchain_embeddings(self) -> Any:

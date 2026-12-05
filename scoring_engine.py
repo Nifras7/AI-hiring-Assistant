@@ -77,8 +77,21 @@ class ScoringEngine:
     ]
 
     def __init__(self, weights: dict | None = None) -> None:
-        self.weights = weights or SCORE_WEIGHTS
+        self.weights = dict(weights) if weights is not None else dict(SCORE_WEIGHTS)
+        for key, default_val in SCORE_WEIGHTS.items():
+            self.weights.setdefault(key, default_val)
         logger.info("ScoringEngine initialized with weights: %s", self.weights)
+
+    @staticmethod
+    def _safe_component_score(analysis_result: object, attr: str) -> float:
+        """Safely extract and clamp a numeric component score in [0, 100]."""
+        raw = getattr(analysis_result, attr, 0)
+        if raw is None:
+            return 0.0
+        try:
+            return clamp(float(raw))
+        except (TypeError, ValueError):
+            return 0.0
 
     def score(self, analysis_result: object) -> MatchScore:
         """
@@ -90,10 +103,10 @@ class ScoringEngine:
         Returns:
             MatchScore with overall score, grade, and breakdown.
         """
-        skills_s = clamp(float(getattr(analysis_result, "skills_score", 0)))
-        exp_s = clamp(float(getattr(analysis_result, "experience_score", 0)))
-        edu_s = clamp(float(getattr(analysis_result, "education_score", 0)))
-        proj_s = clamp(float(getattr(analysis_result, "project_score", 0)))
+        skills_s = self._safe_component_score(analysis_result, "skills_score")
+        exp_s = self._safe_component_score(analysis_result, "experience_score")
+        edu_s = self._safe_component_score(analysis_result, "education_score")
+        proj_s = self._safe_component_score(analysis_result, "project_score")
 
         overall = self.calculate_weighted_score(analysis_result)
         grade = self._get_grade(overall)
@@ -131,10 +144,10 @@ class ScoringEngine:
         Pure calculation — returns just the float overall score.
         Extracted so RAGEngine can call it without full MatchScore creation.
         """
-        skills_s = clamp(float(getattr(analysis_result, "skills_score", 0)))
-        exp_s = clamp(float(getattr(analysis_result, "experience_score", 0)))
-        edu_s = clamp(float(getattr(analysis_result, "education_score", 0)))
-        proj_s = clamp(float(getattr(analysis_result, "project_score", 0)))
+        skills_s = self._safe_component_score(analysis_result, "skills_score")
+        exp_s = self._safe_component_score(analysis_result, "experience_score")
+        edu_s = self._safe_component_score(analysis_result, "education_score")
+        proj_s = self._safe_component_score(analysis_result, "project_score")
 
         overall = (
             skills_s * self.weights["skills"]

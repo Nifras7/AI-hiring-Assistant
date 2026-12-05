@@ -17,6 +17,7 @@ from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 from config import CHUNK_OVERLAP, CHUNK_SIZE, RETRIEVER_K, VECTOR_DB_DIR
 from embedding_service import EmbeddingService
+from utils import sanitize_filename_slug
 
 logger = logging.getLogger(__name__)
 
@@ -87,6 +88,15 @@ class VectorStoreManager:
     # Persistence
     # ------------------------------------------------------------------
 
+    def _resolve_store_path(self, name: str) -> Path:
+        """Resolve a safe path inside VECTOR_DB_DIR, preventing path traversal."""
+        safe_name = sanitize_filename_slug(name, max_len=64, default="session")
+        base_dir = VECTOR_DB_DIR.resolve()
+        target = (base_dir / safe_name).resolve()
+        if not target.is_relative_to(base_dir):
+            raise ValueError(f"Invalid vector store name: {name}")
+        return target
+
     def save(self, name: str = "session") -> Path:
         """
         Save the FAISS index to disk.
@@ -97,7 +107,7 @@ class VectorStoreManager:
         if self._store is None:
             raise RuntimeError("No vector store to save. Call create_store() first.")
 
-        save_path = VECTOR_DB_DIR / name
+        save_path = self._resolve_store_path(name)
         save_path.mkdir(parents=True, exist_ok=True)
         self._store.save_local(str(save_path))
         logger.info("FAISS index saved to %s", save_path)
@@ -112,7 +122,7 @@ class VectorStoreManager:
         """
         from langchain_community.vectorstores import FAISS  # noqa: PLC0415
 
-        load_path = VECTOR_DB_DIR / name
+        load_path = self._resolve_store_path(name)
         if not load_path.exists():
             logger.warning("No saved index found at %s", load_path)
             return False
@@ -142,6 +152,8 @@ class VectorStoreManager:
         """
         if self._store is None:
             raise RuntimeError("Vector store not initialized. Call create_store() first.")
+        if not query or not query.strip() or k <= 0:
+            return []
 
         logger.debug("Similarity search: '%s…' (k=%d)", query[:50], k)
         results = self._store.similarity_search(query, k=k)
@@ -176,7 +188,12 @@ class VectorStoreManager:
 
         docs = []
         for text in texts:
-            docs.extend(self._text_to_documents(text, metadata or {}))
+            if text and text.strip():
+                docs.extend(self._text_to_documents(text, metadata or {}))
+
+        if not docs:
+            logger.warning("add_texts called with no non-empty texts; skipping.")
+            return
 
         if self._store is None:
             self._store = FAISS.from_documents(docs, self._embeddings)

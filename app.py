@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import streamlit as st
 from config import APP_ICON, APP_NAME, APP_SUBTITLE, APP_VERSION
-from utils import init_session_state
+from utils import ensure_session_state
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Page Configuration (must be FIRST Streamlit call)
@@ -28,16 +28,7 @@ st.set_page_config(
 # ─────────────────────────────────────────────────────────────────────────────
 # Global Session State Initialization
 # ─────────────────────────────────────────────────────────────────────────────
-init_session_state({
-    "resume_text": None,        # Raw extracted text from uploaded resume
-    "resume_filename": None,    # Original filename
-    "jd_text": None,            # Job description text
-    "jd_parsed": None,          # JobDescription Pydantic object
-    "analysis_result": None,    # AnalysisResult dataclass
-    "match_score": None,        # MatchScore dataclass
-    "report": None,             # Full report dict
-    "analysis_done": False,
-})
+ensure_session_state()
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Custom CSS

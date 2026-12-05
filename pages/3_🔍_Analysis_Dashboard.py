@@ -4,12 +4,17 @@ Triggers the full RAG pipeline and displays animated results.
 """
 from __future__ import annotations
 
+import html
 import time
 import streamlit as st
 import plotly.graph_objects as go
 import plotly.express as px
 
+from utils import ensure_session_state, setup_logger
+
+logger = setup_logger(__name__)
 st.set_page_config(page_title="Analysis Dashboard | AI Hiring Assistant", page_icon="🔍", layout="wide")
+ensure_session_state()
 
 st.markdown("""
 <style>
@@ -71,7 +76,7 @@ if not analysis_done:
     # Status cards
     col_s1, col_s2 = st.columns(2)
     with col_s1:
-        fname = st.session_state.get("resume_filename", "resume")
+        fname = html.escape(str(st.session_state.get("resume_filename") or "resume"))
         chars = len(resume_text)
         st.markdown(f"""
         <div class='ai-card'>
@@ -87,7 +92,7 @@ if not analysis_done:
         st.markdown(f"""
         <div class='ai-card'>
             <div style='font-size: 12px; color: #64748b;'>JD READY</div>
-            <div style='font-weight: 700; color: #22c55e; font-size: 15px; margin-top: 4px;'>✅ {jd_title}</div>
+            <div style='font-weight: 700; color: #22c55e; font-size: 15px; margin-top: 4px;'>✅ {html.escape(jd_title)}</div>
             <div style='font-size: 12px; color: #94a3b8;'>{len(jd_text):,} characters</div>
         </div>
         """, unsafe_allow_html=True)
@@ -130,10 +135,12 @@ if not analysis_done:
             total_steps = len(steps_text)
 
             def update_progress(step: int, total: int, msg: str) -> None:
-                pct = int((step / total) * 100)
+                safe_total = max(total, 1)
+                pct = max(0, min(100, int((step / safe_total) * 100)))
+                idx = min(max(step - 1, 0), len(steps_text) - 1)
                 progress_bar.progress(pct)
-                status_text.markdown(f"**Step {step}/{total}:** {steps_text[step - 1]}")
-                step_detail.markdown(f"<small style='color:#64748b;'>{msg}</small>", unsafe_allow_html=True)
+                status_text.markdown(f"**Step {step}/{safe_total}:** {steps_text[idx]}")
+                step_detail.markdown(f"<small style='color:#64748b;'>{html.escape(msg)}</small>", unsafe_allow_html=True)
 
             try:
                 from rag_engine import RAGEngine
@@ -167,8 +174,8 @@ if not analysis_done:
             except ValueError as ve:
                 st.error(f"❌ Validation error: {ve}")
             except Exception as exc:
+                logger.exception("Analysis failed")
                 st.error(f"❌ Analysis failed: {exc}")
-                st.exception(exc)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -202,7 +209,7 @@ if st.session_state.get("analysis_done") and st.session_state.get("match_score")
             </span>
         </div>
         <div style='font-size: 13px; color: #475569; margin-top: 12px;'>
-            {result.candidate_name} → {result.job_title}
+            {html.escape(result.candidate_name)} → {html.escape(result.job_title)}
         </div>
     </div>
     """, unsafe_allow_html=True)
@@ -329,6 +336,8 @@ if st.session_state.get("analysis_done") and st.session_state.get("match_score")
                 height=280,
             )
             st.plotly_chart(fig_donut, use_container_width=True)
+        else:
+            st.info("No skill breakdown data available.")
 
     with col_skills_lists:
         st.markdown("#### 🎯 Skill Analysis")
@@ -346,7 +355,7 @@ if st.session_state.get("analysis_done") and st.session_state.get("match_score")
                     with cols[i % 3]:
                         st.markdown(f"""<div style='background:rgba(34,197,94,0.1); border:1px solid rgba(34,197,94,0.3);
                                       padding:6px 10px; border-radius:8px; font-size:12px; font-weight:600;
-                                      color:#22c55e; margin-bottom:6px;'>✅ {skill}</div>""", unsafe_allow_html=True)
+                                      color:#22c55e; margin-bottom:6px;'>✅ {html.escape(skill)}</div>""", unsafe_allow_html=True)
             else:
                 st.info("No specific matched skills identified.")
 
@@ -357,7 +366,7 @@ if st.session_state.get("analysis_done") and st.session_state.get("match_score")
                     with cols[i % 3]:
                         st.markdown(f"""<div style='background:rgba(239,68,68,0.1); border:1px solid rgba(239,68,68,0.3);
                                       padding:6px 10px; border-radius:8px; font-size:12px; font-weight:600;
-                                      color:#ef4444; margin-bottom:6px;'>⚠️ {skill}</div>""", unsafe_allow_html=True)
+                                      color:#ef4444; margin-bottom:6px;'>⚠️ {html.escape(skill)}</div>""", unsafe_allow_html=True)
             else:
                 st.success("No missing skills detected — great match!")
 
@@ -368,7 +377,7 @@ if st.session_state.get("analysis_done") and st.session_state.get("match_score")
                     with cols[i % 3]:
                         st.markdown(f"""<div style='background:rgba(108,99,255,0.1); border:1px solid rgba(108,99,255,0.3);
                                       padding:6px 10px; border-radius:8px; font-size:12px; font-weight:600;
-                                      color:#a78bfa; margin-bottom:6px;'>⭐ {skill}</div>""", unsafe_allow_html=True)
+                                      color:#a78bfa; margin-bottom:6px;'>⭐ {html.escape(skill)}</div>""", unsafe_allow_html=True)
             else:
                 st.info("No extra bonus skills identified.")
 
@@ -405,7 +414,7 @@ if st.session_state.get("analysis_done") and st.session_state.get("match_score")
                         padding:12px; background:rgba(34,197,94,0.08); border-radius:10px;
                         border-left:3px solid #22c55e;'>
                 <span style='font-size:16px;'>✅</span>
-                <span style='font-size:13px; color:#e2e8f0;'>{strength}</span>
+                <span style='font-size:13px; color:#e2e8f0;'>{html.escape(strength)}</span>
             </div>
             """, unsafe_allow_html=True)
 
@@ -417,7 +426,7 @@ if st.session_state.get("analysis_done") and st.session_state.get("match_score")
                         padding:12px; background:rgba(239,68,68,0.08); border-radius:10px;
                         border-left:3px solid #ef4444;'>
                 <span style='font-size:16px;'>⚠️</span>
-                <span style='font-size:13px; color:#e2e8f0;'>{weakness}</span>
+                <span style='font-size:13px; color:#e2e8f0;'>{html.escape(weakness)}</span>
             </div>
             """, unsafe_allow_html=True)
 
@@ -431,7 +440,7 @@ if st.session_state.get("analysis_done") and st.session_state.get("match_score")
             <span style='font-size:28px;'>{"🟢" if score.overall_score >= 70 else "🟡" if score.overall_score >= 50 else "🔴"}</span>
             <span style='font-size:18px; font-weight:700; color:{color};'>{decision}</span>
         </div>
-        <p style='color:#94a3b8; font-size:14px; line-height:1.7; margin:0;'>{result.recommendation}</p>
+        <p style='color:#94a3b8; font-size:14px; line-height:1.7; margin:0;'>{html.escape(result.recommendation or "—")}</p>
     </div>
     """, unsafe_allow_html=True)
 
@@ -441,6 +450,9 @@ if st.session_state.get("analysis_done") and st.session_state.get("match_score")
     with col_re:
         if st.button("🔄 Re-run Analysis", use_container_width=True):
             st.session_state["analysis_done"] = False
+            st.session_state["analysis_result"] = None
+            st.session_state["match_score"] = None
+            st.session_state["report"] = None
             st.rerun()
     with col_report:
         st.page_link("pages/4_📊_Match_Report.py", label="📊 View Full Report →", use_container_width=True)
